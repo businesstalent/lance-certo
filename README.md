@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36892586/README.md)
 # Lance Certo by BT
 
 Prévia v2: aplicação em um único arquivo (`index.html`), sem dependências, sem build.
