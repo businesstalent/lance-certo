@@ -733,5 +733,47 @@ document.addEventListener("change",function(e){var t=e.target;if(t.dataset&&t.da
 setInterval(function(){document.querySelectorAll(".timer").forEach(function(el){el.textContent=fmt(+el.dataset.end-Date.now())})},1000);
 initW();render();
 </script>
+<script>
+/* Busca real por codigo de barras (Supabase). O restante do app continua em demonstracao. */
+(function(){
+var URL_='https://zuytfirsqovziivsqjsd.supabase.co',PUB='sb_publishable_u2b9jD1nAau8mpy9o4JhyA_hmn-uGwn';
+var tk='',quem='',aviso='',demoBusca=psearch,telaPub=vPub;
+function limpo(v){return String(v==null?'':v).replace(/[<>"'&`]/g,' ').trim()}
+function painel(){
+  var h='<div class="card"><span class="pill">BUSCA REAL · SUPABASE</span>';
+  if(tk)h+='<small style="display:block;margin-top:8px">Conectado: '+limpo(quem)+'. A pesquisa pelo código de barras usa o banco real.</small><button class="btn alt sm" type="button" id="sbsair" style="margin-top:8px">Desconectar</button>';
+  else h+='<small style="display:block;margin-top:8px">Entre com a sua conta do Supabase para pesquisar produtos reais. Sem entrar, a busca é de demonstração.</small><label>E-mail</label><input id="sbe" type="email" autocomplete="username"><label>Senha</label><input id="sbs" type="password" autocomplete="current-password"><button class="btn full" type="button" id="sbentrar" style="margin-top:10px">Conectar</button>';
+  if(aviso)h+='<p style="margin:8px 0 0">'+limpo(aviso)+'</p>';
+  return h+'</div>'}
+vPub=function(){return painel()+telaPub()};
+function entrar(){
+  var e=$('#sbe').value.trim(),s=$('#sbs').value;
+  if(!e||!s){toast('Informe e-mail e senha');return}
+  fetch(URL_+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:PUB,'Content-Type':'application/json'},body:JSON.stringify({email:e,password:s})})
+  .then(function(r){if(!r.ok)throw 0;return r.json()})
+  .then(function(d){tk=d.access_token;quem=e;aviso='';render()})
+  .catch(function(){aviso='Não foi possível entrar. Confira e-mail, senha e conexão.';render()})}
+document.addEventListener('click',function(ev){
+  if(ev.target.id=='sbentrar')entrar();
+  else if(ev.target.id=='sbsair'){tk='';quem='';aviso='';render()}});
+psearch=function(){
+  var e=$('#pe').value.replace(/\s/g,''),q=$('#ps').value.trim();
+  if(!tk||!e){demoBusca();return}
+  if(!eanOk(e)){PS={err:'Código de barras inválido. Confira os dígitos.',e:e,q:q};render();return}
+  img='';var me={load:1,e:e,q:q};PS=me;aviso='';render();
+  fetch(URL_+'/functions/v1/product-search',{method:'POST',headers:{apikey:PUB,Authorization:'Bearer '+tk,'Content-Type':'application/json'},body:JSON.stringify({ean:e})})
+  .then(function(r){return r.json().then(function(d){return{s:r.status,d:d}})})
+  .then(function(x){
+    if(PS!==me)return;var d=x.d;
+    if(x.s==401){tk='';aviso='Sua sessão expirou. Conecte de novo.';PS={err:'Conecte-se para pesquisar.',e:e,q:q}}
+    else if(d.erro||d.message||d.msg)PS={err:limpo(d.erro||d.message||d.msg),e:e,q:q};
+    else if(!d.encontrado){aviso=d.mensagem;PS={novo:1,e:e,q:q}}
+    else{var p=d.produto,it={n:limpo(p.nome),c:'Básico',k:'',e:'📦',u:1,p:0,g:e,b:limpo(p.marca),img:p.imagem_url?encodeURI(p.imagem_url):''},i=CAT.findIndex(function(c){return c.g==e});
+      if(i<0)i=CAT.push(it)-1;else CAT[i]=it;
+      aviso=d.origem=='catalogo'?'Encontrado no nosso banco de dados.':'Encontrado na OSCBR e salvo no nosso banco.';PS={res:[i],e:e,q:q}}
+    render()})
+  .catch(function(){if(PS!==me)return;PS={err:'Sem conexão com o servidor.',e:e,q:q};render()})};
+})();
+</script>
 </body>
 </html>
