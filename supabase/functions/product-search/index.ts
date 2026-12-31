@@ -121,22 +121,47 @@ async function urlImagem(path: string | null) {
   return r.ok ? `${URL_}/storage/v1${(await r.json()).signedURL}` : null;
 }
 
+// Descricao: primeiro o nosso banco; se nada houver, candidatos do Open Food Facts.
+// Candidato so e gravado quando o visitante o escolhe (a tela consulta o codigo).
+async function porDescricao(termo: string) {
+  const salvos = (await db("rpc/buscar_produtos", { method: "POST", body: JSON.stringify({ termo }) })).data ?? [];
+  if (salvos.length) {
+    const itens = await Promise.all(salvos.map(async (p: any) => ({ ...p, imagem_url: (await urlImagem(p.imagem_path)) ?? p.imagem_externa ?? null })));
+    return json({ origem: "catalogo", itens });
+  }
+  const minuto = new Date(Date.now() - 6e4).toISOString();
+  const usadas = Number((await db(`consultas?fonte=eq.openfoodfacts_busca&criado_em=gte.${minuto}&select=id&limit=1`, {}, { Prefer: "count=exact" })).range?.split("/")[1] ?? 0);
+  if (!FONTES.openfoodfacts.ativa() || usadas >= 8) return json({ origem: "catalogo", itens: [], mensagem: "Nada no nosso banco. Tente o código de barras ou aguarde um minuto." });
+  await db("consultas", { method: "POST", body: JSON.stringify({ gtin: "texto", fonte: "openfoodfacts_busca", resultado: "consultado" }) });
+  const r = await pedir(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(termo)}&search_simple=1&action=process&json=1&page_size=10&fields=code,product_name,product_name_pt,brands,quantity,image_front_url`, {}).catch(() => ({ status: 599 } as Resposta));
+  if (r.status !== 200) return json({ origem: "openfoodfacts", itens: [], mensagem: "A busca externa por descrição está indisponível agora." });
+  const itens = (r.dados?.products ?? []).map((d: any) => ({ gtin: String(d.code ?? ""), nome: texto(d.product_name_pt) ?? texto(d.product_name), marca: texto(d.brands), conteudo: texto(d.quantity), imagem_url: https(d.image_front_url) }))
+    .filter((x: any) => x.nome && gtinValido(x.gtin));
+  return json({ origem: "openfoodfacts", itens });
+}
+
 export async function tratar(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ erro: "Use POST" }, 405);
   try {
-    const auth = req.headers.get("Authorization") ?? "";
-    const ur = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: auth } });
-    if (!ur.ok) return json({ erro: "Faça login para pesquisar." }, 401);
-    const user = await ur.json();
-    const m = (await db(`membros?user_id=eq.${user.id}&ativo=is.true&bloqueado_admin=is.false&select=empresa_id,empresas(situacao)`)).data?.[0];
-    if (!m || m.empresas?.situacao !== "ativa") return json({ erro: "Sua conta não está vinculada a uma empresa ativa." }, 403);
+    // Pesquisa publica: sem login, com limite por visitante
+    const ip = (req.headers.get("x-forwarded-for") ?? "?").split(",")[0].trim();
+    const origemIp = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + KEY)))).slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
+    const desde = new Date(Date.now() - 6e5).toISOString();
+    const n = Number((await db(`acessos_publicos?origem=eq.${origemIp}&criado_em=gte.${desde}&select=id&limit=1`, {}, { Prefer: "count=exact" })).range?.split("/")[1] ?? 0);
+    if (n >= 30) return json({ erro: "Muitas pesquisas seguidas. Aguarde alguns minutos." }, 429);
+    await db("acessos_publicos", { method: "POST", body: JSON.stringify({ origem: origemIp }) });
+    await db(`acessos_publicos?criado_em=lt.${new Date(Date.now() - 864e5).toISOString()}`, { method: "DELETE" });
 
-    const ean = String((await req.json().catch(() => ({}))).ean ?? "").replace(/\s/g, "");
+    const corpo = await req.json().catch(() => ({}));
+    const termo = String(corpo.q ?? "").replace(/[<>"`]/g, " ").trim().slice(0, 80);
+    const ean = String(corpo.ean ?? "").replace(/\s/g, "");
+    if (!ean && termo.length >= 3) return await porDescricao(termo);
+    if (!ean) return json({ erro: "Informe o código de barras ou ao menos 3 letras da descrição." }, 400);
     if (!gtinValido(ean)) return json({ erro: "Código de barras inválido. Confira os dígitos." }, 400);
     const gtin = ean.padStart(14, "0");
     const registrar = (fonte: string, resultado: string, http_status: number | null = null) =>
-      db("consultas", { method: "POST", body: JSON.stringify({ empresa_id: m.empresa_id, user_id: user.id, gtin, fonte, resultado, http_status }) }, { Prefer: "return=representation" });
+      db("consultas", { method: "POST", body: JSON.stringify({ gtin, fonte, resultado, http_status }) }, { Prefer: "return=representation" });
     const buscar = async () => (await db(`produtos?gtin=eq.${gtin}&select=*`)).data?.[0];
     const responder = async (p: Record<string, unknown>, origem: string, tentativas: unknown[] = []) => json({ encontrado: true, origem, tentativas, produto: { ...p, imagem_url: (await urlImagem((p.imagem_path as string) ?? null)) ?? p.imagem_externa ?? null } });
 
