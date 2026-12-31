@@ -274,7 +274,7 @@ nav button{font-size:11px}
 <div class="sl"><small>MERCADOS PARCEIROS</small><b>Bom Preço · Super Central</b><span>Atacado do Bairro · Mercado Sol</span></div>
 <div class="sl"><small>PATROCINADO</small><b>Seu logo aqui</b><span>Anuncie para toda a cidade</span></div>
 </div><div class="dots" id="dots"></div></div>
-<div class="card" id="lg" style="margin-bottom:0"><b>Entrar</b><label>Usuário</label><input id="lu" autocomplete="username" placeholder="usuário"><label>Senha</label><input id="lp" type="password" autocomplete="current-password" placeholder="senha"><button class="btn full" style="margin-top:14px" data-act="login">Entrar</button><small style="display:block;margin-top:12px;color:var(--mut)">Acessos de demonstração</small><div style="display:flex;gap:8px;margin-top:6px"><button class="btn alt sm" style="flex:1" data-act="demo" data-r="buy">Comprador</button><button class="btn alt sm" style="flex:1" data-act="demo" data-r="sell">Fornecedor</button><button class="btn alt sm" style="flex:1" data-act="demo" data-r="adm">Admin</button></div></div>
+<div class="card" id="lg" style="margin-bottom:0"><b>Entrar</b><label>Usuário</label><input id="lu" autocomplete="username" placeholder="e-mail ou usuário de demonstração"><label>Senha</label><input id="lp" type="password" autocomplete="current-password" placeholder="senha"><button class="btn full" style="margin-top:14px" data-act="login">Entrar</button><small style="display:block;margin-top:12px;color:var(--mut)">Acessos de demonstração</small><div style="display:flex;gap:8px;margin-top:6px"><button class="btn alt sm" style="flex:1" data-act="demo" data-r="buy">Comprador</button><button class="btn alt sm" style="flex:1" data-act="demo" data-r="sell">Fornecedor</button><button class="btn alt sm" style="flex:1" data-act="demo" data-r="adm">Admin</button></div></div>
 <div class="card" id="cy" style="margin-bottom:0;display:none"><b id="who"></b><small id="whs" style="display:block;color:var(--mut)"></small><label>Estado</label><select id="uf"></select><label>Cidade</label><select id="ct" disabled></select><button id="go" class="btn full" data-act="enter" disabled>Ver ofertas de hoje →</button></div>
 <button class="btn alt full" style="margin-top:14px" data-act="seller">🏪 Sou mercado, quero participar</button>
 <div class="ft">by Business Talent · Termos · Privacidade</div>
@@ -739,6 +739,10 @@ initW();render();
 var URL_='https://zuytfirsqovziivsqjsd.supabase.co',PUB='sb_publishable_u2b9jD1nAau8mpy9o4JhyA_hmn-uGwn';
 var tk='',quem='',aviso='',demoBusca=psearch,telaPub=vPub;
 function limpo(v){return String(v==null?'':v).replace(/[<>"'&`]/g,' ').trim()}
+var NOMES={oscbr:'OSCBR',cosmos:'Bluesoft Cosmos',si5:'SI5',openfoodfacts:'Open Food Facts'};
+var RES={encontrado:'encontrou',nao_encontrado:'não encontrou',sem_chave:'sem chave cadastrada',limite:'no limite',limite_diario:'limite do dia atingido',chave_recusada:'chave recusada',erro:'indisponível',sem_nome:'sem dados'};
+function nomes(f){return NOMES[f]||f}
+function caminho(t){return t&&t.length?' Caminho: '+t.map(function(x){return nomes(x.fonte)+' ('+(RES[x.resultado]||x.resultado)+')'}).join(' → ')+'.':''}
 function painel(){
   var h='<div class="card"><span class="pill">BUSCA REAL · SUPABASE</span>';
   if(tk)h+='<small style="display:block;margin-top:8px">Conectado: '+limpo(quem)+'. A pesquisa pelo código de barras usa o banco real.</small><button class="btn alt sm" type="button" id="sbsair" style="margin-top:8px">Desconectar</button>';
@@ -746,13 +750,23 @@ function painel(){
   if(aviso)h+='<p style="margin:8px 0 0">'+limpo(aviso)+'</p>';
   return h+'</div>'}
 vPub=function(){return painel()+telaPub()};
+function autenticar(e,s){
+  return fetch(URL_+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:PUB,'Content-Type':'application/json'},body:JSON.stringify({email:e,password:s})})
+  .catch(function(){throw 'Sem conexão com o Supabase. Abra o arquivo no Chrome ou Safari.'})
+  .then(function(r){return r.json().then(function(d){
+    if(!r.ok)throw r.status==400?'E-mail ou senha do Supabase incorretos.':'Erro ao entrar ('+r.status+').';
+    tk=d.access_token;quem=e;aviso=''})})}
 function entrar(){
   var e=$('#sbe').value.trim(),s=$('#sbs').value;
   if(!e||!s){toast('Informe e-mail e senha');return}
-  fetch(URL_+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:PUB,'Content-Type':'application/json'},body:JSON.stringify({email:e,password:s})})
-  .then(function(r){if(!r.ok)throw 0;return r.json()})
-  .then(function(d){tk=d.access_token;quem=e;aviso='';render()})
-  .catch(function(){aviso='Não foi possível entrar. Confira e-mail, senha e conexão.';render()})}
+  autenticar(e,s).then(render).catch(function(m){aviso=m;render()})}
+var demoLogin=doLogin;
+doLogin=function(){
+  var e=$('#lu').value.trim(),s=$('#lp').value;
+  if(e.indexOf('@')<0){demoLogin();return}
+  if(!s){toast('Informe a senha');return}
+  toast('Conectando…');
+  autenticar(e,s).then(function(){loginAs('sell');tab='pub';render()}).catch(function(m){toast(m)})};
 document.addEventListener('click',function(ev){
   if(ev.target.id=='sbentrar')entrar();
   else if(ev.target.id=='sbsair'){tk='';quem='';aviso='';render()}});
@@ -767,10 +781,10 @@ psearch=function(){
     if(PS!==me)return;var d=x.d;
     if(x.s==401){tk='';aviso='Sua sessão expirou. Conecte de novo.';PS={err:'Conecte-se para pesquisar.',e:e,q:q}}
     else if(d.erro||d.message||d.msg)PS={err:limpo(d.erro||d.message||d.msg),e:e,q:q};
-    else if(!d.encontrado){aviso=d.mensagem;PS={novo:1,e:e,q:q}}
+    else if(!d.encontrado){aviso=d.mensagem+caminho(d.tentativas);PS={novo:1,e:e,q:q}}
     else{var p=d.produto,it={n:limpo(p.nome),c:'Básico',k:'',e:'📦',u:1,p:0,g:e,b:limpo(p.marca),img:p.imagem_url?encodeURI(p.imagem_url):''},i=CAT.findIndex(function(c){return c.g==e});
       if(i<0)i=CAT.push(it)-1;else CAT[i]=it;
-      aviso=d.origem=='catalogo'?'Encontrado no nosso banco de dados.':'Encontrado na OSCBR e salvo no nosso banco.';PS={res:[i],e:e,q:q}}
+      aviso=(d.origem=='catalogo'?'Encontrado no nosso banco de dados.':d.origem=='catalogo_off'?'Encontrado no nosso banco. Dados: Open Food Facts (ODbL).':'Encontrado em '+nomes(d.origem)+' e salvo no nosso banco.'+(d.origem=='openfoodfacts'?' Licença ODbL.':''))+caminho(d.tentativas);PS={res:[i],e:e,q:q}}
     render()})
   .catch(function(){if(PS!==me)return;PS={err:'Sem conexão com o servidor.',e:e,q:q};render()})};
 })();
